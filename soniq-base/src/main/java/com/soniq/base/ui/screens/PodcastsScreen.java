@@ -171,15 +171,15 @@ public final class PodcastsScreen extends Screen {
         runIo(new Runnable() {
             @Override
             public void run() {
-                final List<MediaItem> found;
-                final Exception failure;
+                List<MediaItem> foundValue = null;
+                Exception failureValue = null;
                 try {
-                    found = host.provider().podcasts();
-                    failure = null;
+                    foundValue = host.provider().podcasts();
                 } catch (Exception error) {
-                    failure = error;
-                    found = null;
+                    failureValue = error;
                 }
+                final List<MediaItem> found = foundValue;
+                final Exception failure = failureValue;
                 post(new Runnable() {
                     @Override
                     public void run() {
