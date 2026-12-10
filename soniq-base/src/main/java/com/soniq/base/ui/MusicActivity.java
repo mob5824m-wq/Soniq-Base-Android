@@ -172,22 +172,30 @@ public class MusicActivity extends android.app.Activity implements Host {
         downloads = new Downloads(this);
         provider = SoniqApp.providerOf(this);
 
-        enableEdgeToEdge();
         setContentView(buildRoot());
+        enableEdgeToEdge();
 
         Intent serviceIntent = new Intent(this, PlaybackService.class);
-        startService(serviceIntent);
+        try {
+            startService(serviceIntent);
+        } catch (IllegalStateException ignored) {
+            // Android 12+ can reject startService during launch edge cases;
+            // bindService(BIND_AUTO_CREATE) still creates and binds the service.
+        }
         bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                    new android.window.OnBackInvokedCallback() {
-                        @Override
-                        public void onBackInvoked() {
-                            handleBack();
-                        }
-                    });
+            android.window.OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
+            if (dispatcher != null) {
+                dispatcher.registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                        new android.window.OnBackInvokedCallback() {
+                            @Override
+                            public void onBackInvoked() {
+                                handleBack();
+                            }
+                        });
+            }
         }
         switchTab(Tab.HOME);
         main.postDelayed(ticker, 500L);

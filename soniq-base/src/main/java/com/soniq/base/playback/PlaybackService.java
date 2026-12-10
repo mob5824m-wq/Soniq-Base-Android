@@ -318,6 +318,9 @@ public final class PlaybackService extends Service {
     }
 
     private void createNotificationChannel() {
+        if (notificationManager == null) {
+            return;
+        }
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
                 getString(R.string.soniq_notification_channel_playback),
@@ -329,19 +332,27 @@ public final class PlaybackService extends Service {
     }
 
     private void createLocks() {
-        PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
-        if (powerManager != null) {
-            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG);
-            wakeLock.setReferenceCounted(false);
+        try {
+            PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
+            if (powerManager != null) {
+                wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG);
+                wakeLock.setReferenceCounted(false);
+            }
+        } catch (RuntimeException ignored) {
+            wakeLock = null;
         }
-        WifiManager wifiManager = (WifiManager) getApplicationContext()
-                .getSystemService(WIFI_SERVICE);
-        if (wifiManager != null) {
-            int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                    ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                    : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
-            wifiLock = wifiManager.createWifiLock(mode, WIFI_LOCK_TAG);
-            wifiLock.setReferenceCounted(false);
+        try {
+            WifiManager wifiManager = (WifiManager) getApplicationContext()
+                    .getSystemService(WIFI_SERVICE);
+            if (wifiManager != null) {
+                int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                wifiLock = wifiManager.createWifiLock(mode, WIFI_LOCK_TAG);
+                wifiLock.setReferenceCounted(false);
+            }
+        } catch (RuntimeException ignored) {
+            wifiLock = null;
         }
     }
 
@@ -2154,13 +2165,10 @@ public final class PlaybackService extends Service {
     }
 
     private void updateNotification() {
-        if (notificationManager == null) {
+        if (notificationManager == null || !foreground) {
             return;
         }
-        Notification notification = buildNotification();
-        if (foreground) {
-            notificationManager.notify(NOTIFICATION_ID, notification);
-        }
+        notificationManager.notify(NOTIFICATION_ID, buildNotification());
     }
 
     private Notification buildNotification() {

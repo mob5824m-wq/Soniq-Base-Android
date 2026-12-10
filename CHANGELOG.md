@@ -108,6 +108,18 @@ All notable changes to Soniq Base are documented here. The format follows
   whole-year listening recap, not a December-only summary.
 
 ### Fixed
+- **Startup & release-APK crash hardening:** `SoniqMediaBrowserService.onCreate()`
+  no longer calls `setSessionToken(null)` before `PlaybackService` has created a
+  `MediaSession`; `MusicActivity` now calls `setContentView()` before
+  `enableEdgeToEdge()`, catches `IllegalStateException` from `startService()` on
+  Android 12+ launch edge cases, and null-checks `getOnBackInvokedDispatcher()`;
+  `PlaybackService` guards wake/wifi lock creation and skips building a throwaway
+  notification before entering foreground; `:soniq-base` now exports
+  `consumer-rules.pro` via `consumerProguardFiles` with explicit `-keep` rules
+  for framework components; `ImageLoader` catches `RuntimeException` and
+  `HomeScreen` null-guards `quickPicks()` results. Restored
+  `.github/workflows/build.yml` to build and upload the example debug and
+  release APKs on push/PR.
 - **Playback position hardening** (reviewed and ported from upstream Kobo Arc 7
   Freedom commit `eb270d0`): `PlaybackPosition` now treats only a *changed*
   player reading as authoritative, so a player frozen on one sample — a stuck

@@ -175,9 +175,11 @@ public final class HomeScreen extends Screen {
                     public void run() {
                         loadingPicks = false;
                         picks.clear();
-                        for (MediaItem item : result) {
-                            if (!item.isBrowsable()) {
-                                picks.add(item);
+                        if (result != null) {
+                            for (MediaItem item : result) {
+                                if (item != null && !item.isBrowsable()) {
+                                    picks.add(item);
+                                }
                             }
                         }
                         if (picksContainer != null) {

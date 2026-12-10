@@ -77,8 +77,12 @@ public class SoniqMediaBrowserService extends MediaBrowserService {
             provider = null;
         }
         // The browser needs the session token the notification also uses.
+        // PlaybackService creates it on first start; setSessionToken throws
+        // IllegalArgumentException on null, so only attach when ready.
         sessionToken = PlaybackService.sessionToken();
-        setSessionToken(sessionToken);
+        if (sessionToken != null) {
+            setSessionToken(sessionToken);
+        }
     }
 
     @Override
