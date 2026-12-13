@@ -7,6 +7,7 @@ import android.widget.TextView;
 import com.soniq.base.data.EpisodeProgress;
 import com.soniq.base.data.Library;
 import com.soniq.base.model.MediaItem;
+import com.soniq.base.provider.MusicProvider;
 import com.soniq.base.ui.Host;
 import com.soniq.base.ui.Theme;
 import com.soniq.base.ui.Ui;
@@ -118,7 +119,7 @@ public final class PodcastsScreen extends Screen {
             Chip find = new Chip(host.context(), "Find podcasts", new Runnable() {
                 @Override
                 public void run() {
-                    host.openSearch("");
+                    host.openSearch("", MusicProvider.FILTER_PODCASTS);
                 }
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -144,7 +145,7 @@ public final class PodcastsScreen extends Screen {
 
                         @Override
                         public void onLongClick(MediaItem clicked, int position) {
-                            host.addToPlaylist(clicked);
+                            host.showTrackMenu(clicked);
                         }
                     }));
         }
@@ -243,7 +244,7 @@ public final class PodcastsScreen extends Screen {
 
                         @Override
                         public void onLongClick(MediaItem clicked, int position) {
-                            host.addToPlaylist(clicked);
+                            host.showTrackMenu(clicked);
                         }
                     }));
         }

@@ -114,6 +114,42 @@ All notable changes to Soniq Base are documented here. The format follows
   whole-year listening recap, not a December-only summary.
 
 ### Fixed
+- **Tab UI, navigation, accessibility & main-thread I/O across all five tabs:**
+  - `BottomNav` now marks the active tab `selected` for TalkBack and draws the
+    pill highlight behind the active icon; `Screen` applies
+    `AdaptiveUi.horizontalMargin()` on tablets and landscape screens.
+  - `HomeScreen` renders the "Continue listening" resume card on cold start
+    before `PlaybackService` finishes binding (with pre-bind restore queueing on
+    `MusicActivity`), hides it once playback is active, ellipsizes long titles,
+    and routes `quickPlay()` through `MusicProvider.quickPicks()`.
+  - `SearchScreen` opens context menus (`showTrackMenu`) on `⋮` for artists,
+    albums and playlists instead of silently toggling saves, confirms clearing
+    recent searches with a 48 dp touch target, and accepts a pre-selected filter
+    (`Host.openSearch(query, filter)`).
+  - `LibraryScreen` adds `Play all` and `Show all` / `Show fewer` toggles so
+    liked songs past 10 and downloads past 20 remain reachable, closes an open
+    local playlist on Android Back before leaving the tab, replaces destructive
+    single-tap `⋮` deletes with context menus, and enforces 48 dp focusable
+    ripple buttons.
+  - `PodcastsScreen` opens Search pre-filtered to `FILTER_PODCASTS` from "Find
+    podcasts", opens show menus on long-press, and gives podcast episodes a
+    dedicated `⋮` menu (`Play episode`, `Add to queue`, `Download`,
+    `Mark as played / unplayed`).
+  - `SettingsScreen` & `Downloads` replace full-file main-thread streaming in
+    `Downloads.byteCount()` with O(1) file/descriptor metadata stat and move
+    storage summary & bulk-delete work off the UI thread; settings rows gain
+    keyboard focus, single-stop `A11y` labels, non-rippling `About` rows and
+    live notification permission status.
+- **Full-screen player & overlay sheets.** `PlayerSheet` and `RecapSheet` now
+  blend their top gradient over `Theme.BG` as a 100% opaque colour
+  (`Theme.blendOverBg`) so the underlying tab UI no longer bleeds through;
+  system-bar insets pad each sheet's root so overlay backgrounds extend
+  edge-to-edge behind the status and navigation bars without a horizontal seam;
+  all overlay sheets consume touches and stack cleanly via `bringToFront()`;
+  `PlayerSheet` prevents 1×1 artwork collapse while hidden, explicitly spans
+  all rows full-width, centers transport and action rows, scrolls to and
+  supports nested scrolling inside `LyricsView`, and preserves plain (unsynced)
+  lyrics instead of overwriting them with the status note.
 - **Startup & release-APK crash hardening:** `SoniqMediaBrowserService.onCreate()`
   no longer calls `setSessionToken(null)` before `PlaybackService` has created a
   `MediaSession`; `MusicActivity` now calls `setContentView()` before

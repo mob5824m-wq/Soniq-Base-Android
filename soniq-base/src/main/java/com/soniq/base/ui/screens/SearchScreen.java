@@ -1,5 +1,7 @@
 package com.soniq.base.ui.screens;
 
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.graphics.Color;
 import android.text.InputType;
 import android.view.Gravity;
@@ -177,8 +179,10 @@ public final class SearchScreen extends Screen {
         header.addView(label, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView clear = Ui.text(host.context(), "Clear", 12f, Theme.ACCENT, false);
+        clear.setPadding(dp(12), 0, dp(12), 0);
+        clear.setBackground(Ui.ripple(host.context(), 0x00000000, 14f));
         header.addView(clear, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         clear.setClickable(true);
         clear.setFocusable(true);
         clear.setMinimumHeight(dp(48));
@@ -187,9 +191,19 @@ public final class SearchScreen extends Screen {
         clear.setOnClickListener(new android.view.View.OnClickListener() {
             @Override
             public void onClick(android.view.View view) {
-                history.clear();
-                renderHistory();
-                host.showToast("Search history cleared");
+                new AlertDialog.Builder(host.context())
+                        .setTitle("Clear search history?")
+                        .setMessage("The queries saved on this device are removed.")
+                        .setPositiveButton("Clear", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                history.clear();
+                                renderHistory();
+                                host.showToast("Search history cleared");
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
             }
         });
         header.setPadding(0, dp(4), 0, dp(4));
@@ -250,6 +264,22 @@ public final class SearchScreen extends Screen {
         }
     }
 
+    /** Selects a filter chip (for example {@code FILTER_PODCASTS}) and focuses input if empty. */
+    public void setFilter(String filter) {
+        if (filter != null) {
+            for (int i = 0; i < MODES.length; i++) {
+                if (MODES[i][1].equals(filter)) {
+                    mode = filter;
+                    break;
+                }
+            }
+        }
+        updateChips();
+        if (input != null && query.length() == 0) {
+            input.requestFocus();
+        }
+    }
+
     /** Pre-fills the search box and runs a query (used by deep links / chips). */
     public void submit(String value) {
         if (value == null || value.trim().length() == 0) {
@@ -281,7 +311,7 @@ public final class SearchScreen extends Screen {
                 statusView.setText("Enter a search term to begin.");
             }
             renderResults();
-            host.showToast("Type a song, artist, album or playlist first.");
+            host.showToast("Type a song, artist, album, playlist or podcast first.");
             return;
         }
         query = value;
@@ -385,15 +415,7 @@ public final class SearchScreen extends Screen {
                         @Override
                         public void onMore(android.view.View anchor,
                                             MediaItem clicked, int position) {
-                            if (clicked.isPodcast()) {
-                                // A show is saved by subscribing: offer the menu
-                                // rather than silently toggling the subscription.
-                                host.showTrackMenu(clicked);
-                            } else if (clicked.isBrowsable()) {
-                                host.addToPlaylist(clicked);
-                            } else {
-                                host.showTrackMenu(clicked);
-                            }
+                            host.showTrackMenu(clicked);
                         }
 
                         @Override

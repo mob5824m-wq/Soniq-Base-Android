@@ -254,7 +254,11 @@ public final class HomeScreen extends Screen {
      * or one 4 seconds into a song, is not offered.
      */
     private LinearLayout buildResumeCard() {
-        if (!host.settings().resumeEnabled() || host.service() == null) {
+        if (!host.settings().resumeEnabled()) {
+            return null;
+        }
+        PlaybackService activeService = host.service();
+        if (activeService != null && activeService.current() != null) {
             return null;
         }
         final ResumePoint point;
@@ -268,28 +272,29 @@ public final class HomeScreen extends Screen {
         }
         LinearLayout card = Ui.row(host.context());
         card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setMinimumHeight(dp(48));
         card.setBackground(Ui.ripple(host.context(), Theme.SURFACE_HIGH, 14f));
         card.setClickable(true);
         card.setFocusable(true);
 
         LinearLayout info = Ui.column(host.context());
+        info.setPadding(0, 0, dp(8), 0);
         info.addView(Ui.text(host.context(), "Continue listening", 11f, Theme.ACCENT, true));
-        info.addView(Ui.text(host.context(), point.title, 15f, Theme.TEXT, true));
-        info.addView(Ui.text(host.context(), point.summary(), 12f, Theme.TEXT_DIM, false));
+        TextView titleView = Ui.text(host.context(), point.title, 15f, Theme.TEXT, true);
+        titleView.setMaxLines(2);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(titleView);
+        info.addView(Ui.singleLine(
+                Ui.text(host.context(), point.summary(), 12f, Theme.TEXT_DIM, false)));
         card.addView(info, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(Ui.icon(host.context(), R.drawable.soniq_ic_play, Theme.TEXT, 26));
-        A11y.label(card, "Continue listening: " + point.title + ", " + point.summary());
+        A11y.singleAnnouncement(card,
+                "Continue listening: " + point.title + ", " + point.summary());
         card.setOnClickListener(new android.view.View.OnClickListener() {
             @Override
             public void onClick(android.view.View view) {
-                PlaybackService service = host.service();
-                if (service == null) {
-                    host.showToast("Playback is still starting…");
-                    return;
-                }
-                service.restoreQueue();
-                host.openPlayer();
+                host.restoreSession();
             }
         });
 

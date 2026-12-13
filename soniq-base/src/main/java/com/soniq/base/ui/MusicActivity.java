@@ -26,6 +26,7 @@ import android.widget.ProgressBar;
 import android.widget.Toast;
 
 import com.soniq.base.data.Downloads;
+import com.soniq.base.data.EpisodeProgress;
 import com.soniq.base.data.Library;
 import com.soniq.base.model.MediaItem;
 import com.soniq.base.data.Settings;
@@ -101,6 +102,7 @@ public class MusicActivity extends android.app.Activity implements Host {
     private Future<?> activeDownloadTask;
     private List<MediaItem> pendingQueue;
     private int pendingIndex;
+    private boolean pendingRestore;
 
     private final Runnable ticker = new Runnable() {
         @Override
@@ -143,12 +145,19 @@ public class MusicActivity extends android.app.Activity implements Host {
                 return;
             }
             service.addListener(playbackListener);
-            if (pendingQueue != null) {
+            if (pendingRestore) {
+                pendingRestore = false;
+                service.restoreQueue();
+                openPlayer();
+            } else if (pendingQueue != null) {
                 service.play(pendingQueue, pendingIndex);
                 pendingQueue = null;
             }
             if (miniPlayer != null) {
                 miniPlayer.update(service);
+            }
+            if (tab == Tab.HOME && homeScreen != null && service.current() != null) {
+                homeScreen.refresh();
             }
         }
 
@@ -272,20 +281,35 @@ public class MusicActivity extends android.app.Activity implements Host {
     }
 
     private void handleBack() {
-        if (recapSheet != null && recapSheet.isShowing()) {
-            recapSheet.hide();
-            return;
+        if (overlay != null) {
+            for (int i = overlay.getChildCount() - 1; i >= 0; i--) {
+                View sheetView = overlay.getChildAt(i);
+                if (sheetView.getVisibility() != View.VISIBLE) {
+                    continue;
+                }
+                if (recapSheet != null && sheetView == recapSheet.view()) {
+                    recapSheet.hide();
+                    syncOverlayAccessibility();
+                    return;
+                }
+                if (queueSheet != null && sheetView == queueSheet.view()) {
+                    queueSheet.hide();
+                    syncOverlayAccessibility();
+                    return;
+                }
+                if (collectionSheet != null && sheetView == collectionSheet.view()) {
+                    collectionSheet.hide();
+                    syncOverlayAccessibility();
+                    return;
+                }
+                if (playerSheet != null && sheetView == playerSheet.view()) {
+                    playerSheet.hide();
+                    syncOverlayAccessibility();
+                    return;
+                }
+            }
         }
-        if (queueSheet != null && queueSheet.isShowing()) {
-            queueSheet.hide();
-            return;
-        }
-        if (collectionSheet != null && collectionSheet.isShowing()) {
-            collectionSheet.hide();
-            return;
-        }
-        if (playerSheet != null && playerSheet.isShowing()) {
-            playerSheet.hide();
+        if (tab == Tab.LIBRARY && libraryScreen != null && libraryScreen.closeOpenPlaylist()) {
             return;
         }
         if (tab != Tab.HOME) {
@@ -297,6 +321,19 @@ public class MusicActivity extends android.app.Activity implements Host {
         } else {
             super.onBackPressed();
         }
+    }
+
+    private void syncOverlayAccessibility() {
+        if (column == null) {
+            return;
+        }
+        boolean anyOverlayVisible = (playerSheet != null && playerSheet.isShowing())
+                || (collectionSheet != null && collectionSheet.isShowing())
+                || (queueSheet != null && queueSheet.isShowing())
+                || (recapSheet != null && recapSheet.isShowing());
+        column.setImportantForAccessibility(anyOverlayVisible
+                ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
     private void enableEdgeToEdge() {
@@ -380,6 +417,13 @@ public class MusicActivity extends android.app.Activity implements Host {
         recapSheet = new RecapSheet(this);
         overlay.addView(recapSheet.view(), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View view, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                syncOverlayAccessibility();
+            }
+        });
 
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
@@ -396,7 +440,12 @@ public class MusicActivity extends android.app.Activity implements Host {
                     bottom = insets.getSystemWindowInsetBottom();
                 }
                 column.setPadding(0, top, 0, bottom);
-                overlay.setPadding(0, top, 0, bottom);
+                // Pad each sheet's root instead of the transparent overlay container so
+                // sheet backgrounds/gradients draw edge-to-edge behind system bars.
+                playerSheet.view().setPadding(0, top, 0, bottom);
+                collectionSheet.view().setPadding(0, top, 0, bottom);
+                queueSheet.view().setPadding(0, top, 0, bottom);
+                recapSheet.view().setPadding(0, top, 0, bottom);
                 return insets;
             }
         });
@@ -573,10 +622,19 @@ public class MusicActivity extends android.app.Activity implements Host {
         io.execute(new Runnable() {
             @Override
             public void run() {
-                final List<MediaItem> found;
+                final List<MediaItem> found = new ArrayList<>();
                 try {
-                    found = provider.search("popular music official audio",
-                            MusicProvider.FILTER_SONGS);
+                    List<MediaItem> picks = provider.quickPicks();
+                    if (picks == null || picks.isEmpty()) {
+                        picks = provider.search("popular music", MusicProvider.FILTER_SONGS);
+                    }
+                    if (picks != null) {
+                        for (MediaItem item : picks) {
+                            if (item != null && !item.isBrowsable() && item.isPlayable()) {
+                                found.add(item);
+                            }
+                        }
+                    }
                 } catch (final Exception error) {
                     main.post(new Runnable() {
                         @Override
@@ -609,7 +667,9 @@ public class MusicActivity extends android.app.Activity implements Host {
             return;
         }
         if (item.isArtist()) {
+            collectionSheet.view().bringToFront();
             collectionSheet.show(item);
+            syncOverlayAccessibility();
             return;
         }
         if (item.isLocalPlaylist()) {
@@ -619,24 +679,32 @@ public class MusicActivity extends android.app.Activity implements Host {
             }
             return;
         }
+        collectionSheet.view().bringToFront();
         collectionSheet.show(item);
+        syncOverlayAccessibility();
     }
 
     @Override
     public void openArtist(MediaItem item) {
         if (item != null) {
+            collectionSheet.view().bringToFront();
             collectionSheet.show(item);
+            syncOverlayAccessibility();
         }
     }
 
     @Override
     public void openPlayer() {
+        playerSheet.view().bringToFront();
         playerSheet.show();
+        syncOverlayAccessibility();
     }
 
     @Override
     public void openInsights() {
+        recapSheet.view().bringToFront();
         recapSheet.show();
+        syncOverlayAccessibility();
     }
 
     @Override
@@ -651,15 +719,38 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void openSearch(String query) {
+        openSearch(query, null);
+    }
+
+    @Override
+    public void openSearch(String query, String filter) {
         switchTab(Tab.SEARCH);
-        if (searchScreen != null && query != null && query.trim().length() > 0) {
-            searchScreen.submit(query.trim());
+        if (searchScreen != null) {
+            if (filter != null && filter.length() > 0) {
+                searchScreen.setFilter(filter);
+            }
+            if (query != null && query.trim().length() > 0) {
+                searchScreen.submit(query.trim());
+            }
         }
     }
 
     @Override
+    public void restoreSession() {
+        if (service == null) {
+            pendingRestore = true;
+            showToast("Resuming playback…");
+            return;
+        }
+        service.restoreQueue();
+        openPlayer();
+    }
+
+    @Override
     public void showQueue() {
+        queueSheet.view().bringToFront();
         queueSheet.show();
+        syncOverlayAccessibility();
     }
 
     @Override
@@ -715,6 +806,50 @@ public class MusicActivity extends android.app.Activity implements Host {
                                 openArtist(item);
                             } else {
                                 openCollection(item);
+                            }
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+
+        if (item.isEpisode()) {
+            final EpisodeProgress progress = new EpisodeProgress(this);
+            final boolean played = progress.isPlayed(item.identity());
+            final boolean offline = downloads.isDownloaded(item);
+            String[] options = {
+                    "Play episode",
+                    "Add to queue",
+                    offline ? "Downloaded" : "Download offline",
+                    played ? "Mark as unplayed" : "Mark as played"
+            };
+            new AlertDialog.Builder(this)
+                    .setTitle(item.title)
+                    .setItems(options, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            switch (which) {
+                                case 0:
+                                    playSingle(item);
+                                    break;
+                                case 1:
+                                    addToQueue(item);
+                                    break;
+                                case 2:
+                                    if (!offline) {
+                                        download(item);
+                                    } else {
+                                        showToast("Already downloaded.");
+                                    }
+                                    break;
+                                case 3:
+                                    progress.markPlayed(item.identity(), !played);
+                                    showToast(!played ? "Marked as played" : "Marked as unplayed");
+                                    refreshCurrentScreen();
+                                    break;
+                                default:
+                                    break;
                             }
                         }
                     })

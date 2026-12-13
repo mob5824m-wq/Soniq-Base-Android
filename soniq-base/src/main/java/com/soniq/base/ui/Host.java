@@ -61,6 +61,20 @@ public interface Host {
 
     void openSearch(String query);
 
+    /** Opens the Search tab pre-filtered to {@code filter} (for example {@code FILTER_PODCASTS}). */
+    default void openSearch(String query, String filter) {
+        openSearch(query);
+    }
+
+    /** Restores the persisted playback session (even if the service is still binding). */
+    default void restoreSession() {
+        PlaybackService service = service();
+        if (service != null) {
+            service.restoreQueue();
+            openPlayer();
+        }
+    }
+
     void showQueue();
 
     void showTrackMenu(MediaItem item);
