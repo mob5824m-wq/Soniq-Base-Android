@@ -58,4 +58,5 @@ dependencies {
     //   implementation("com.github.mob5824m-wq:Soniq-Base:v0.1.0") (JitPack)
     // or include the library sources as a Git submodule / composite build.
     implementation(project(":soniq-base"))
+    testImplementation("junit:junit:4.13.2")
 }

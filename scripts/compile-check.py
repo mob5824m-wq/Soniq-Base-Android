@@ -27,7 +27,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIBRARY_MODULE = ("soniq-base", True)
 # Support a conventional consuming-app module and this repository's sample app.
-APP_MODULES = (("app", False), ("examples/youtube-music", False))
+APP_MODULES = (("app", True), ("examples/youtube-music", True))
 NAMESPACE_PATTERN = re.compile(r'\bnamespace\s*=\s*["\']([^"\']+)["\']')
 
 

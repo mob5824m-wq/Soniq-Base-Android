@@ -41,6 +41,8 @@ public final class CollectionSheet {
         this.root = new FrameLayout(host.context());
         root.setBackgroundColor(Theme.BG);
         root.setVisibility(View.GONE);
+        root.setClickable(true);
+        root.setFocusable(true);
 
         ScrollView scroll = new ScrollView(host.context());
         scroll.setVerticalScrollBarEnabled(false);
@@ -118,15 +120,17 @@ public final class CollectionSheet {
     private LinearLayout button(String text, final Runnable onClick) {
         LinearLayout button = Ui.row(host.context());
         button.setGravity(Gravity.CENTER);
-        button.setBackground(Ui.rounded(host.context(), Theme.ACCENT, 17f));
-        button.setPadding(Ui.dp(host.context(), 14), Ui.dp(host.context(), 8),
-                Ui.dp(host.context(), 14), Ui.dp(host.context(), 8));
+        button.setBackground(Ui.ripple(host.context(), Theme.ACCENT, 20f));
+        button.setMinimumHeight(Ui.dp(host.context(), 48));
+        button.setPadding(Ui.dp(host.context(), 16), Ui.dp(host.context(), 10),
+                Ui.dp(host.context(), 16), Ui.dp(host.context(), 10));
         button.addView(Ui.text(host.context(), text, 12f, 0xFFFFFFFF, true));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.rightMargin = Ui.dp(host.context(), 8);
         button.setLayoutParams(params);
         button.setClickable(true);
+        button.setFocusable(true);
         button.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -228,11 +232,7 @@ public final class CollectionSheet {
 
                         @Override
                         public void onMore(View anchor, MediaItem clicked, int position) {
-                            if (clicked.isBrowsable()) {
-                                host.addToPlaylist(clicked);
-                            } else {
-                                host.showTrackMenu(clicked);
-                            }
+                            host.showTrackMenu(clicked);
                         }
 
                         @Override
