@@ -7,6 +7,12 @@ All notable changes to Soniq Base are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **YouTube Music stream routing (example app).** `InnerTubeClient` and
+  `YouTubeMusicApi` now resolve streams through `VISIONOS` first, then `IOS`,
+  then `ANDROID` (`PLAYER_ORDER`), and prefer default/original audio tracks when
+  multi-language adaptive audio streams are returned.
+
 ### Added
 - **Podcasts (example half): real public podcasts.** `examples/youtube-music`
   now answers `FILTER_PODCASTS`, `podcasts()` and `browse()` of a show with the

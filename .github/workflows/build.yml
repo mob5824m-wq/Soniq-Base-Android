@@ -45,7 +45,7 @@ jobs:
       - name: Run JVM unit tests
         run: |
           set -o pipefail
-          ./gradlew :soniq-base:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
+          ./gradlew :soniq-base:testDebugUnitTest :examples:youtube-music:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
 
       # Job logs are not reachable from every environment that maintains this
       # repository; repeat the error summary as annotations so it is visible
