@@ -659,6 +659,10 @@ public final class PlayerSheet {
                 lyricsTask.cancel(true);
                 lyricsTask = null;
             }
+            if (item.isEpisode()) {
+                lyricsView.setMessage("Podcast episode · lyrics apply to music tracks");
+                return;
+            }
             lyricsView.setMessage("Looking for lyrics…");
             final int request = lyricsRequest;
             final String trackTitle = item.title;

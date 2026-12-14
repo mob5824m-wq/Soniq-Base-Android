@@ -32,7 +32,9 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 
 import com.soniq.base.R;
+import com.soniq.base.data.AppUpdateClient;
 import com.soniq.base.data.EpisodeProgress;
+import com.soniq.base.data.PodcastFeedClient;
 import com.soniq.base.data.ImageLoader;
 import com.soniq.base.data.Library;
 import com.soniq.base.model.MediaItem;
@@ -428,6 +430,18 @@ public final class PlaybackService extends Service {
             public void onStop() {
                 stop();
             }
+
+            @Override
+            public void onPlayFromMediaId(String mediaId, android.os.Bundle extras) {
+                if (refuseIfUpdateRequired()) {
+                    return;
+                }
+                MediaItem item = SoniqMediaBrowserService.playableForMediaId(
+                        PlaybackService.this, mediaId);
+                if (item != null) {
+                    playSingle(item);
+                }
+            }
         });
         session.setActive(true);
         sharedSessionToken = session.getSessionToken();
@@ -574,6 +588,9 @@ public final class PlaybackService extends Service {
     }
 
     public void play() {
+        if (refuseIfUpdateRequired()) {
+            return;
+        }
         playWhenReady = true;
         pausedByFocusLoss = false;
         if (prepared && player != null) {
@@ -1007,7 +1024,55 @@ public final class PlaybackService extends Service {
 
     /* ================================================================== player */
 
+    /**
+     * Halts playback and dismisses the media notification when a mandatory app
+     * update is required, while preserving the persisted queue and resume point
+     * for after the update finishes installing.
+     */
+    public void pauseForMandatoryUpdate() {
+        generation++;
+        if (scrobbles != null) {
+            scrobbles.playbackPaused();
+        }
+        if (resolveTask != null) {
+            resolveTask.cancel(true);
+            resolveTask = null;
+        }
+        saveSession();
+        resolving = false;
+        buffering = false;
+        playWhenReady = false;
+        pausedByFocusLoss = false;
+        playbackError = true;
+        status = "Update required — open the app to install";
+        stopFade();
+        releaseNextPlayer();
+        releasePlayer();
+        abandonFocus();
+        releaseLocks();
+        updatePlaybackState();
+        notifyChanged();
+        if (foreground) {
+            foreground = false;
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        }
+        if (notificationManager != null) {
+            notificationManager.cancel(NOTIFICATION_ID);
+        }
+    }
+
+    private boolean refuseIfUpdateRequired() {
+        if (!AppUpdateClient.hasPendingMandatoryUpdate(this)) {
+            return false;
+        }
+        pauseForMandatoryUpdate();
+        return true;
+    }
+
     private void prepareCurrent() {
+        if (refuseIfUpdateRequired()) {
+            return;
+        }
         generation++;
         if (resolveTask != null) {
             resolveTask.cancel(true);
@@ -1070,7 +1135,8 @@ public final class PlaybackService extends Service {
             @Override
             public void run() {
                 try {
-                    final StreamSource track = provider.resolve(toResolve);
+                    final StreamSource track =
+                            PodcastFeedClient.resolveWithRssFallback(provider, toResolve);
                     main.post(new Runnable() {
                         @Override
                         public void run() {
@@ -1260,7 +1326,7 @@ public final class PlaybackService extends Service {
 
     /** Resolves a stream for the next item and prepares it, synchronously. */
     private MediaPlayer prepareStream(MediaItem item) throws java.io.IOException {
-        StreamSource track = provider.resolve(item);
+        StreamSource track = PodcastFeedClient.resolveWithRssFallback(provider, item);
         if (track == null || !track.hasStream()) {
             throw new java.io.IOException("No playable stream for " + item.title);
         }
@@ -2064,6 +2130,7 @@ public final class PlaybackService extends Service {
                 | PlaybackState.ACTION_SKIP_TO_NEXT
                 | PlaybackState.ACTION_SKIP_TO_PREVIOUS
                 | PlaybackState.ACTION_SEEK_TO
+                | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID
                 | PlaybackState.ACTION_STOP;
         int state;
         if (playbackError) {

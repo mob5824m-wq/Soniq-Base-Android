@@ -14,6 +14,42 @@ All notable changes to Soniq Base are documented here. The format follows
   multi-language adaptive audio streams are returned.
 
 ### Added
+- **Podcast support is now a required capability for every Soniq app, with built-in RSS/Atom support in `:soniq-base`:**
+  - `docs/REQUIRED-FEATURES.md` gained requirement 20 (**Podcasts**), and `AGENT.md`, `docs/WIDGETS.md`, `README.md` and `MusicProvider` now require every shipping Soniq app to provide podcast discovery (`podcasts()`), search (`FILTER_PODCASTS`), show browsing and episode playback alongside music.
+  - **`PodcastFeed` (pure Java, JVM unit-tested) & `PodcastFeedClient`** — built-in HTTPS RSS 2.0 and Atom 1.0 podcast feed parser and `<enclosure>` stream resolver in `:soniq-base` (reused by `examples/youtube-music`'s `PublicPodcastsApi` and invoked automatically as a fallback for direct `https://` RSS shows and episodes).
+  - **Direct RSS subscription & show controls** — `PodcastsScreen` gained an **Add RSS feed** action (`Host.addPodcastFeed()`) so listeners can subscribe to any public `https://` podcast feed directly; `CollectionSheet` now displays **Play latest** and **Subscribe / Subscribed** header buttons on podcast shows and opens the episode context menu on long-press; `PlayerSheet` skips `lrclib.net` song-lyrics lookups when an episode is loaded.
+  - **Android Auto / car podcast browsing** — `SoniqMediaBrowserService` now exposes `NODE_PODCASTS` (in-progress episodes and subscribed shows, browsed off the main thread) and `PlaybackService` handles `MediaSession.Callback.onPlayFromMediaId` so browsed episodes and library tracks start directly from car head units.
+- **Mandatory automatic APK updates for all Soniq apps.** Every app built on
+  `:soniq-base` now checks its GitHub `releases/latest` endpoint on launch (and
+  periodically on foreground resume), automatically downloads and verifies any
+  newer stable `.apk` asset, and locks the app behind a non-dismissible
+  full-screen update gate (`UpdateGateSheet`) until the update is installed:
+  - **`AppUpdate` (pure Java, JVM unit-tested)** — extracts `owner/repo` slugs
+    from GitHub URLs and HTTPS/SSH git remotes, compares SemVer tags without
+    downgrading post-tag `X.Y.Z-SNAPSHOT` builds while upgrading pre-releases to
+    their final `X.Y.Z` release, selects ABI-matching signed release APKs, and
+    verifies `PK\003\004` ZIP/APK headers.
+  - **`AppUpdateClient` + `SoniqUpdateProvider`** — follows HTTPS-only GitHub
+    asset redirects, persists discovered mandatory updates in private
+    `SharedPreferences` so toggling offline mode cannot bypass a pending update
+    (while allowing offline playback when no update is pending), respects the
+    listener's "Wi-Fi only" setting before spending metered mobile data, and
+    exposes cached APKs to Android's package installer through a zero-dependency
+    read-only `ContentProvider` (`${applicationId}.soniq.update`, with
+    `REQUEST_INSTALL_PACKAGES` and Android 8+ unknown-sources guidance).
+  - **Playback & UI enforcement** — `MusicActivity` blocks navigation, deep
+    links, overlay sheets and Back dismissal while `UpdateGateSheet` is active,
+    and `PlaybackService.pauseForMandatoryUpdate()` halts and refuses playback
+    from notifications, widgets, MediaSession, headset buttons and Android Auto
+    while preserving the saved queue and resume point for after the upgrade.
+  - **Zero-config repository & CI signing support** — root `build.gradle.kts`
+    and `examples/youtube-music/build.gradle.kts` auto-populate
+    `soniq_update_github_repo` from `GITHUB_REPOSITORY` or `git remote get-url
+    origin` (overridable via `SoniqApp.updateRepository()` or
+    `com.soniq.base.UPDATE_GITHUB_REPO` manifest `<meta-data>`), Settings →
+    About gained an **Automatic updates** status/check row, and
+    `ci/templates/release.yml` gained optional `SONIQ_KEYSTORE_*` secret support
+    so release APKs keep a persistent signing identity across upgrades.
 - **Podcasts (example half): real public podcasts.** `examples/youtube-music`
   now answers `FILTER_PODCASTS`, `podcasts()` and `browse()` of a show with the
   public Apple directory instead of an empty list, so the Podcasts tab and the

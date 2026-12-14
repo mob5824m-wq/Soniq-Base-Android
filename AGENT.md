@@ -131,7 +131,8 @@ python3 scripts/release.py 0.2.0 --pr     # or: open a release PR (then --tag-on
 
 ```
 soniq-base/src/main/java/com/soniq/base/
-  SoniqApp.java             Application base: createProvider(), providerOf(Context)
+  SoniqApp.java             Application base: createProvider(), providerOf(Context),
+                            updateRepository()
   provider/
     MusicProvider.java      THE SPI: id, displayName, search, browse, resolve +
                             optional quickPicks, radio, podcasts, musicService,
@@ -144,6 +145,8 @@ soniq-base/src/main/java/com/soniq/base/
     Library.java            liked / artists / collections / local playlists / recent /
                             podcasts (subscriptions)
     EpisodeProgress.java    per-episode position + played flag (text codec, unit-tested)
+    PodcastFeed.java        pure RSS/Atom duration, publish-date, MIME & HTTPS feed rules
+    PodcastFeedClient.java  built-in RSS 2.0 / Atom podcast feed reader & enclosure resolver
     Settings.java           quality, notification-prompt state, ListenBrainz token
     Downloads.java          MediaStore downloads + offline index (Music/<app label>)
     ListenBrainzApi.java    validate-token / submit-listens HTTP client
@@ -155,6 +158,9 @@ soniq-base/src/main/java/com/soniq/base/
     ListeningRecap.java     year-in-review model: totals, top lists, chart (pure, unit-tested)
     LyricsApi.java          lrclib.net client
     LyricsParser.java       LRC parser (pure JVM, unit-tested)
+    AppUpdate.java          pure SemVer/-SNAPSHOT update rules, GitHub slug & ABI APK picker
+    AppUpdateClient.java    GitHub Releases latest check, persisted lock, verified APK download
+    SoniqUpdateProvider.java zero-dep read-only ContentProvider for APK package installation
     ImageLoader.java        bounded in-memory artwork cache
   playback/
     PlaybackService.java    foreground service, MediaPlayer, MediaSession, notification,
@@ -171,7 +177,8 @@ soniq-base/src/main/java/com/soniq/base/
     Tab.java                bottom navigation destinations (incl. PODCASTS)
     views/                  TrackRow, Chip, BottomNav, MiniPlayer, LyricsView
     screens/                Home, Search, Library, Podcasts, Settings, Player, Queue,
-                            Collection, Recap (Wrapped-style "Year in review")
+                            Collection, Recap (Wrapped-style "Year in review"),
+                            UpdateGateSheet (non-dismissible mandatory auto-update screen)
 soniq-base/src/test/java/   JUnit tests for queue, position, lyrics, scrobble policy,
                             episode progress, model and filename logic
 examples/youtube-music/src/main/java/com/soniq/example/youtubemusic/
@@ -240,7 +247,8 @@ The short version:
 | **No lyrics vs instrumental** | `LyricsRepository` four states + cache, distinct UI copy, plain-lyrics labelling | Implement `MusicProvider.lyricsState()` — and never guess "instrumental" from a title |
 | **Resume where you left off** | `PlaybackSession` + `ResumePoint` (pure, tested), Home card, queue restore | Keep `MediaItem.identity()` stable across sessions, re-resolve expiring streams instead of persisting URLs, decide deep-link precedence, never resume a live stream |
 | **Accessibility** | `ui/A11y`, labelled icon buttons, one focus stop per row, 48 dp targets, described artwork | Do the same pass on every custom screen/dialog, translate strings, verify contrast after rebranding, run a TalkBack sweep before release |
-| **Podcasts** | `KIND_PODCAST`/`KIND_EPISODE` kinds, `FILTER_PODCASTS`, `podcasts()` default, `EpisodeProgress` resume + played, Podcasts tab, ±15s/±30s skip, no scrobbling for episodes | Supply a provider with a real podcast catalogue (`podcasts()`, show/episode search, episode `resolve()`), add Auto/Wear catalogue nodes via `providerChildren()`, decide subscription/download policy |
+| **Podcasts (required)** | `KIND_PODCAST`/`KIND_EPISODE` kinds, `FILTER_PODCASTS`, `PodcastFeed` + `PodcastFeedClient` (RSS 2.0 / Atom parser + direct `"Add RSS feed"` subscribe), `CollectionSheet` Subscribe header, `EpisodeProgress` resume + played, Podcasts tab, ±15s/±30s skip, `NODE_PODCASTS` in Auto/Wear, no scrobbling/lyrics/radio for episodes | Every app must supply a real podcast discovery & search catalogue (`podcasts()`, `search(query, FILTER_PODCASTS)`, show `browse()`, episode `resolve()`; pair a public directory with `PodcastFeedClient` if the music service has no native podcasts) |
+| **Mandatory automatic updates** | `AppUpdate` (pure, tested) + `AppUpdateClient` + `SoniqUpdateProvider` (`REQUEST_INSTALL_PACKAGES` + `${applicationId}.soniq.update`), `UpdateGateSheet` blocking UI + auto-download/install, `PlaybackService` lock, Gradle git-remote auto-detection | Sign release APKs with one persistent key across releases (`SONIQ_KEYSTORE_*` CI secrets), attach a signed `.apk` to each GitHub Release, and ensure `soniq_update_github_repo` / `SoniqApp.updateRepository()` points at the app's repository |
 
 Rules that keep this honest:
 

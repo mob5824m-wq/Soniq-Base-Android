@@ -27,10 +27,13 @@ public interface MusicProvider {
     String FILTER_ALBUMS = "albums";
     String FILTER_PLAYLISTS = "playlists";
     /**
-     * Podcast shows for search (only meaningful for providers with a podcast
-     * catalogue). Returns shows — browsable {@link MediaItem#KIND_PODCAST}
-     * items; the framework opens one via {@link #browse(MediaItem)} to list
-     * its episodes ({@link MediaItem#KIND_EPISODE}).
+     * Podcast shows for search — required in every shipping Soniq app (see
+     * {@code docs/REQUIRED-FEATURES.md}). Returns shows — browsable
+     * {@link MediaItem#KIND_PODCAST} items — and must never return songs; the
+     * framework opens a show via {@link #browse(MediaItem)} to list its
+     * episodes ({@link MediaItem#KIND_EPISODE}). Providers whose podcast
+     * directory yields public RSS/Atom feed URLs can delegate episode browsing
+     * and resolution to {@link com.soniq.base.data.PodcastFeedClient}.
      */
     String FILTER_PODCASTS = "podcasts";
 
@@ -82,11 +85,15 @@ public interface MusicProvider {
     }
 
     /**
-     * Optional: podcast shows to feature on the Podcasts tab — a discovery
-     * list such as "trending" or "featured". The default returns nothing and
-     * the framework shows an honest empty state; providers without a podcast
-     * catalogue should keep the default. Subscriptions are stored locally by
-     * the framework and do not go through this method.
+     * Podcast shows to feature on the Podcasts tab's Discover section (for
+     * example trending or featured shows). Required for every shipping Soniq
+     * app — override this together with {@link #FILTER_PODCASTS} in
+     * {@link #search}, show {@link #browse} and episode {@link #resolve} (using
+     * your source's native podcast API or a public podcast directory backed by
+     * {@link com.soniq.base.data.PodcastFeedClient}). Kept as a {@code default}
+     * method for SPI compatibility; the fallback returns an empty list rather
+     * than fabricating shows. Subscriptions and direct RSS feeds are stored
+     * locally by the framework.
      */
     default List<MediaItem> podcasts() throws IOException {
         return Collections.emptyList();

@@ -59,6 +59,10 @@ public interface Host {
     /** Opens the Podcasts tab (shows, episodes and subscriptions). */
     void openPodcasts();
 
+    /** Prompts for an {@code https://} podcast RSS/Atom feed URL and subscribes to it. */
+    default void addPodcastFeed() {
+    }
+
     void openSearch(String query);
 
     /** Opens the Search tab pre-filtered to {@code filter} (for example {@code FILTER_PODCASTS}). */
@@ -97,6 +101,10 @@ public interface Host {
     void shareText(String chooserTitle, String text);
 
     void requestNotificationPermission();
+
+    /** Checks the app's configured GitHub Releases endpoint and enforces any mandatory update. */
+    default void checkForUpdates(boolean manual) {
+    }
 
     void refreshCurrentScreen();
 }

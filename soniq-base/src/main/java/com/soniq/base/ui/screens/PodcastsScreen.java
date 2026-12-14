@@ -114,41 +114,54 @@ public final class PodcastsScreen extends Screen {
         showsContainer = Ui.column(host.context());
         container.addView(showsContainer);
         if (shows.isEmpty()) {
-            container.addView(Ui.caption(host.context(),
-                    "Open a show from Search or Discover, then tap More → Subscribe."));
-            Chip find = new Chip(host.context(), "Find podcasts", new Runnable() {
-                @Override
-                public void run() {
-                    host.openSearch("", MusicProvider.FILTER_PODCASTS);
-                }
-            });
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            params.topMargin = dp(4);
-            showsContainer.addView(find, params);
-            return;
-        }
-        for (int i = 0; i < shows.size(); i++) {
-            final MediaItem show = shows.get(i);
-            showsContainer.addView(new TrackRow(host.context(), show, i, true, false,
-                    new TrackRow.Callback() {
-                        @Override
-                        public void onClick(MediaItem clicked, int position) {
-                            host.openCollection(clicked);
-                        }
+            showsContainer.addView(Ui.caption(host.context(),
+                    "Subscribe from Search, Discover, or any public https:// podcast RSS feed."));
+        } else {
+            for (int i = 0; i < shows.size(); i++) {
+                final MediaItem show = shows.get(i);
+                showsContainer.addView(new TrackRow(host.context(), show, i, true, false,
+                        new TrackRow.Callback() {
+                            @Override
+                            public void onClick(MediaItem clicked, int position) {
+                                host.openCollection(clicked);
+                            }
 
-                        @Override
-                        public void onMore(View anchor, MediaItem clicked, int position) {
-                            host.showTrackMenu(clicked);
-                        }
+                            @Override
+                            public void onMore(View anchor, MediaItem clicked, int position) {
+                                host.showTrackMenu(clicked);
+                            }
 
-                        @Override
-                        public void onLongClick(MediaItem clicked, int position) {
-                            host.showTrackMenu(clicked);
-                        }
-                    }));
+                            @Override
+                            public void onLongClick(MediaItem clicked, int position) {
+                                host.showTrackMenu(clicked);
+                            }
+                        }));
+            }
         }
+        LinearLayout actions = Ui.row(host.context());
+        actions.setPadding(0, dp(6), 0, dp(4));
+        Chip find = new Chip(host.context(), "Find podcasts", new Runnable() {
+            @Override
+            public void run() {
+                host.openSearch("", MusicProvider.FILTER_PODCASTS);
+            }
+        });
+        LinearLayout.LayoutParams findParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        findParams.rightMargin = dp(8);
+        actions.addView(find, findParams);
+
+        Chip addRss = new Chip(host.context(), "Add RSS feed", new Runnable() {
+            @Override
+            public void run() {
+                host.addPodcastFeed();
+            }
+        });
+        actions.addView(addRss, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        showsContainer.addView(actions);
     }
 
     /** What the provider itself surfaces as podcasts (may honestly be nothing). */

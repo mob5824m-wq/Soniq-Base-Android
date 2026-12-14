@@ -25,6 +25,25 @@ can be copied into the app repository; update its app release name in
 `scripts/release.py` if the app chooses a different APK artifact name. The
 workflows use the stable artifact name `soniq-music-app` by default.
 
+## Configure persistent APK signing for mandatory automatic updates
+
+Every Soniq app checks its own GitHub Releases on launch, auto-downloads newer
+stable APKs, and blocks use until the update is installed. Android requires an
+upgraded APK to be signed with the **same certificate** as the installed APK;
+fresh GitHub Actions runners otherwise generate a new ephemeral debug key on
+each run.
+
+Generate a keystore locally once (never commit the binary keystore to git) and
+add four repository secrets in **Settings → Secrets and variables → Actions**:
+
+- `SONIQ_KEYSTORE_BASE64` — `base64 -w0 release.keystore`
+- `SONIQ_KEYSTORE_PASSWORD` — keystore password
+- `SONIQ_KEY_ALIAS` — key alias
+- `SONIQ_KEY_PASSWORD` — key password
+
+`release.yml` decodes the keystore into `$RUNNER_TEMP` during the release build
+and deletes it at the end of the job.
+
 ## Make the build a merge requirement
 
 For **each** app repository, a repository or organization administrator must

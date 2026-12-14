@@ -15,19 +15,25 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
+import com.soniq.base.data.AppUpdate;
+import com.soniq.base.data.AppUpdateClient;
 import com.soniq.base.data.Downloads;
 import com.soniq.base.data.EpisodeProgress;
 import com.soniq.base.data.Library;
+import com.soniq.base.data.PodcastFeedClient;
 import com.soniq.base.model.MediaItem;
 import com.soniq.base.data.Settings;
 import com.soniq.base.SoniqApp;
@@ -43,6 +49,7 @@ import com.soniq.base.ui.screens.RecapSheet;
 import com.soniq.base.ui.screens.Screen;
 import com.soniq.base.ui.screens.SearchScreen;
 import com.soniq.base.ui.screens.SettingsScreen;
+import com.soniq.base.ui.screens.UpdateGateSheet;
 import com.soniq.base.ui.views.BottomNav;
 import com.soniq.base.ui.views.MiniPlayer;
 
@@ -68,6 +75,7 @@ import java.util.concurrent.Future;
 public class MusicActivity extends android.app.Activity implements Host {
 
     private static final int REQUEST_NOTIFICATIONS = 4101;
+    private static final long UPDATE_RECHECK_INTERVAL_MS = 15L * 60L * 1000L;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(3);
@@ -76,6 +84,7 @@ public class MusicActivity extends android.app.Activity implements Host {
     private Settings settings;
     private Downloads downloads;
     private MusicProvider provider;
+    private AppUpdateClient updateClient;
 
     private LinearLayout column;
     private FrameLayout contentContainer;
@@ -86,6 +95,9 @@ public class MusicActivity extends android.app.Activity implements Host {
     private QueueSheet queueSheet;
     private CollectionSheet collectionSheet;
     private RecapSheet recapSheet;
+    private UpdateGateSheet updateGateSheet;
+    private boolean updateCheckInFlight;
+    private long lastUpdateCheckRealtime;
 
     private HomeScreen homeScreen;
     private SearchScreen searchScreen;
@@ -145,6 +157,12 @@ public class MusicActivity extends android.app.Activity implements Host {
                 return;
             }
             service.addListener(playbackListener);
+            if (isBlockedByMandatoryUpdate() || AppUpdateClient.hasPendingMandatoryUpdate(MusicActivity.this)) {
+                pendingRestore = false;
+                pendingQueue = null;
+                service.pauseForMandatoryUpdate();
+                return;
+            }
             if (pendingRestore) {
                 pendingRestore = false;
                 service.restoreQueue();
@@ -180,6 +198,7 @@ public class MusicActivity extends android.app.Activity implements Host {
         settings = new Settings(this);
         downloads = new Downloads(this);
         provider = SoniqApp.providerOf(this);
+        updateClient = new AppUpdateClient(this);
 
         setContentView(buildRoot());
         enableEdgeToEdge();
@@ -208,8 +227,14 @@ public class MusicActivity extends android.app.Activity implements Host {
         }
         switchTab(Tab.HOME);
         main.postDelayed(ticker, 500L);
-        requestNotificationPermissionOnce();
-        handleIntent(getIntent());
+        AppUpdate persistedUpdate = updateClient.pendingMandatoryUpdate();
+        if (persistedUpdate != null) {
+            engageMandatoryUpdateGate(persistedUpdate);
+        } else {
+            requestNotificationPermissionOnce();
+            handleIntent(getIntent());
+        }
+        checkForUpdates(false);
     }
 
     @Override
@@ -222,6 +247,23 @@ public class MusicActivity extends android.app.Activity implements Host {
     @Override
     protected void onResume() {
         super.onResume();
+        if (updateClient != null) {
+            AppUpdate pending = updateClient.pendingMandatoryUpdate();
+            if (pending == null && isBlockedByMandatoryUpdate()) {
+                updateGateSheet.hide();
+                syncOverlayAccessibility();
+            } else if (pending != null && !isBlockedByMandatoryUpdate()) {
+                engageMandatoryUpdateGate(pending);
+            }
+        }
+        if (isBlockedByMandatoryUpdate()) {
+            updateGateSheet.onHostResumed();
+            return;
+        }
+        if (lastUpdateCheckRealtime > 0L
+                && SystemClock.elapsedRealtime() - lastUpdateCheckRealtime >= UPDATE_RECHECK_INTERVAL_MS) {
+            checkForUpdates(false);
+        }
         if (miniPlayer != null) {
             miniPlayer.update(service);
         }
@@ -252,6 +294,9 @@ public class MusicActivity extends android.app.Activity implements Host {
         if (recapSheet != null) {
             recapSheet.release();
         }
+        if (updateGateSheet != null) {
+            updateGateSheet.release();
+        }
         if (homeScreen != null) {
             homeScreen.release();
         }
@@ -281,6 +326,11 @@ public class MusicActivity extends android.app.Activity implements Host {
     }
 
     private void handleBack() {
+        if (isBlockedByMandatoryUpdate()) {
+            // Mandatory updates cannot be dismissed; Back closes the activity.
+            finish();
+            return;
+        }
         if (overlay != null) {
             for (int i = overlay.getChildCount() - 1; i >= 0; i--) {
                 View sheetView = overlay.getChildAt(i);
@@ -327,7 +377,9 @@ public class MusicActivity extends android.app.Activity implements Host {
         if (column == null) {
             return;
         }
-        boolean anyOverlayVisible = (playerSheet != null && playerSheet.isShowing())
+        boolean updateBlocking = isBlockedByMandatoryUpdate();
+        boolean anyOverlayVisible = updateBlocking
+                || (playerSheet != null && playerSheet.isShowing())
                 || (collectionSheet != null && collectionSheet.isShowing())
                 || (queueSheet != null && queueSheet.isShowing())
                 || (recapSheet != null && recapSheet.isShowing());
@@ -417,6 +469,14 @@ public class MusicActivity extends android.app.Activity implements Host {
         recapSheet = new RecapSheet(this);
         overlay.addView(recapSheet.view(), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        updateGateSheet = new UpdateGateSheet(this, new Runnable() {
+            @Override
+            public void run() {
+                checkForUpdates(true);
+            }
+        });
+        overlay.addView(updateGateSheet.view(), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         overlay.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(View view, int left, int top, int right, int bottom,
@@ -446,6 +506,7 @@ public class MusicActivity extends android.app.Activity implements Host {
                 collectionSheet.view().setPadding(0, top, 0, bottom);
                 queueSheet.view().setPadding(0, top, 0, bottom);
                 recapSheet.view().setPadding(0, top, 0, bottom);
+                updateGateSheet.view().setPadding(0, top, 0, bottom);
                 return insets;
             }
         });
@@ -559,6 +620,9 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void play(List<MediaItem> items, int index) {
+        if (isBlockedByMandatoryUpdate()) {
+            return;
+        }
         List<MediaItem> playable = new ArrayList<>();
         int mapped = 0;
         if (items != null) {
@@ -600,7 +664,7 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void addToQueue(MediaItem item) {
-        if (item == null) {
+        if (item == null || isBlockedByMandatoryUpdate()) {
             return;
         }
         if (service == null) {
@@ -613,6 +677,9 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void quickPlay() {
+        if (isBlockedByMandatoryUpdate()) {
+            return;
+        }
         List<MediaItem> liked = library.list(Library.LIKED);
         if (!liked.isEmpty()) {
             play(liked, 0);
@@ -663,7 +730,7 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void openCollection(MediaItem item) {
-        if (item == null) {
+        if (item == null || isBlockedByMandatoryUpdate()) {
             return;
         }
         if (item.isArtist()) {
@@ -686,7 +753,7 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void openArtist(MediaItem item) {
-        if (item != null) {
+        if (item != null && !isBlockedByMandatoryUpdate()) {
             collectionSheet.view().bringToFront();
             collectionSheet.show(item);
             syncOverlayAccessibility();
@@ -695,6 +762,9 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void openPlayer() {
+        if (isBlockedByMandatoryUpdate()) {
+            return;
+        }
         playerSheet.view().bringToFront();
         playerSheet.show();
         syncOverlayAccessibility();
@@ -702,6 +772,9 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void openInsights() {
+        if (isBlockedByMandatoryUpdate()) {
+            return;
+        }
         recapSheet.view().bringToFront();
         recapSheet.show();
         syncOverlayAccessibility();
@@ -715,6 +788,82 @@ public class MusicActivity extends android.app.Activity implements Host {
     @Override
     public void openPodcasts() {
         switchTab(Tab.PODCASTS);
+    }
+
+    @Override
+    public void addPodcastFeed() {
+        if (isBlockedByMandatoryUpdate() || !isAlive()) {
+            return;
+        }
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setHint("https://example.com/podcast/feed.xml");
+        input.setSingleLine(true);
+        input.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Add podcast RSS feed")
+                .setMessage("Paste a public https:// RSS or Atom podcast feed URL to subscribe "
+                        + "directly.")
+                .setView(input)
+                .setPositiveButton("Subscribe", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(DialogInterface dialogInterface) {
+                final Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                positive.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        final String url = input.getText().toString().trim();
+                        if (url.length() == 0) {
+                            showToast("Paste a podcast RSS feed URL first.");
+                            return;
+                        }
+                        positive.setEnabled(false);
+                        positive.setText("Checking…");
+                        io.execute(new Runnable() {
+                            @Override
+                            public void run() {
+                                MediaItem fetchedShow = null;
+                                String failureValue = null;
+                                try {
+                                    fetchedShow = PodcastFeedClient.shared().fetchShow(url);
+                                } catch (IOException error) {
+                                    failureValue = error.getMessage();
+                                }
+                                final MediaItem show = fetchedShow;
+                                final String failure = failureValue;
+                                main.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (!isAlive() || !dialog.isShowing()) {
+                                            return;
+                                        }
+                                        positive.setEnabled(true);
+                                        positive.setText("Subscribe");
+                                        if (show == null) {
+                                            showToast("Could not add feed: "
+                                                    + (failure == null ? "invalid RSS feed" : failure));
+                                            return;
+                                        }
+                                        if (!library.contains(Library.PODCASTS, show)) {
+                                            library.toggle(Library.PODCASTS, show);
+                                        }
+                                        showToast("Subscribed to " + show.title);
+                                        dialog.dismiss();
+                                        refreshCurrentScreen();
+                                        openCollection(show);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        dialog.show();
     }
 
     @Override
@@ -737,6 +886,9 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void restoreSession() {
+        if (isBlockedByMandatoryUpdate()) {
+            return;
+        }
         if (service == null) {
             pendingRestore = true;
             showToast("Resuming playback…");
@@ -748,6 +900,9 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void showQueue() {
+        if (isBlockedByMandatoryUpdate()) {
+            return;
+        }
         queueSheet.view().bringToFront();
         queueSheet.show();
         syncOverlayAccessibility();
@@ -755,7 +910,7 @@ public class MusicActivity extends android.app.Activity implements Host {
 
     @Override
     public void showTrackMenu(final MediaItem item) {
-        if (item == null) {
+        if (item == null || isBlockedByMandatoryUpdate()) {
             return;
         }
         if (item.isPodcast()) {
@@ -1283,6 +1438,99 @@ public class MusicActivity extends android.app.Activity implements Host {
     }
 
     @Override
+    public void checkForUpdates(final boolean manual) {
+        if (!isAlive() || updateClient == null || updateCheckInFlight) {
+            return;
+        }
+        updateCheckInFlight = true;
+        if (manual && !isBlockedByMandatoryUpdate()) {
+            showToast("Checking for updates…");
+        }
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                AppUpdateClient.CheckResult checkResult = null;
+                String errorText = null;
+                try {
+                    checkResult = updateClient.checkLatest();
+                } catch (IOException failure) {
+                    errorText = failure.getMessage();
+                } catch (RuntimeException unexpected) {
+                    errorText = unexpected.getMessage();
+                }
+                final AppUpdateClient.CheckResult result = checkResult;
+                final String failureMessage = errorText;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        updateCheckInFlight = false;
+                        if (!isAlive()) {
+                            return;
+                        }
+                        if (result == null) {
+                            if (isBlockedByMandatoryUpdate()) {
+                                updateGateSheet.onRecheckFailed(failureMessage);
+                            } else if (manual) {
+                                showToast("Update check failed: "
+                                        + (failureMessage == null ? "network error" : failureMessage));
+                            }
+                            return;
+                        }
+                        lastUpdateCheckRealtime = SystemClock.elapsedRealtime();
+                        if (result.status == AppUpdateClient.CheckResult.UPDATE_REQUIRED
+                                && result.update != null) {
+                            engageMandatoryUpdateGate(result.update);
+                            return;
+                        }
+                        if (isBlockedByMandatoryUpdate()) {
+                            updateGateSheet.hide();
+                            syncOverlayAccessibility();
+                        }
+                        if (manual) {
+                            if (result.status == AppUpdateClient.CheckResult.NOT_CONFIGURED) {
+                                showToast("Automatic updates are not configured for this build.");
+                            } else {
+                                String ver = result.installedVersion.length() > 0
+                                        ? result.installedVersion : "current";
+                                showToast("You're on the latest version (" + ver + ").");
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private boolean isBlockedByMandatoryUpdate() {
+        return updateGateSheet != null && updateGateSheet.isShowing();
+    }
+
+    private void engageMandatoryUpdateGate(AppUpdate update) {
+        if (update == null || !isAlive()) {
+            return;
+        }
+        pendingRestore = false;
+        pendingQueue = null;
+        if (recapSheet != null && recapSheet.isShowing()) {
+            recapSheet.hide();
+        }
+        if (queueSheet != null && queueSheet.isShowing()) {
+            queueSheet.hide();
+        }
+        if (collectionSheet != null && collectionSheet.isShowing()) {
+            collectionSheet.hide();
+        }
+        if (playerSheet != null && playerSheet.isShowing()) {
+            playerSheet.hide();
+        }
+        if (service != null) {
+            service.pauseForMandatoryUpdate();
+        }
+        updateGateSheet.show(update, AppUpdateClient.installedVersionName(this));
+        syncOverlayAccessibility();
+    }
+
+    @Override
     public void refreshCurrentScreen() {
         if (currentScreen != null) {
             currentScreen.refresh();
@@ -1298,7 +1546,7 @@ public class MusicActivity extends android.app.Activity implements Host {
     /* ============================================================== deep links */
 
     private void handleIntent(Intent intent) {
-        if (intent == null || intent.getData() == null) {
+        if (intent == null || intent.getData() == null || isBlockedByMandatoryUpdate()) {
             return;
         }
         try {

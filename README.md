@@ -31,6 +31,13 @@ The framework-wide carry-forward requirements distilled from the legacy app are 
   seek), like, download, queue and radio actions.
 - **Library** with liked songs, saved artists, saved albums, playlists and local
   playlists — all stored on the device in private storage. No account, no cloud.
+- **Podcasts (required in every app)**: a dedicated Podcasts tab, `FILTER_PODCASTS`
+  search, built-in HTTPS RSS 2.0 / Atom feed parser (`PodcastFeedClient`) with
+  direct **"Add RSS feed"** subscriptions, show-level subscribe controls,
+  per-episode resume positions and played marks (`EpisodeProgress`), ±15 s /
+  ±30 s skip controls, offline episode downloads, and Android Auto browsing —
+  with episodes strictly excluded from ListenBrainz scrobbling, song lyrics and
+  music radio.
 - **Offline downloads** to MediaStore (`Music/<your app's name>`) with a
   progress dialog and an offline index; offline tracks play without the provider.
 - **Lyrics** from lrclib.net (synced, with plain-text fallback).
@@ -59,6 +66,10 @@ The framework-wide carry-forward requirements distilled from the legacy app are 
   answers, with `MusicProvider.lyricsState()` able to settle it.
 - **Accessibility**: labelled controls, one focus stop per row and 48 dp touch
   targets throughout, with `ui/A11y` helpers for app screens.
+- **Mandatory automatic updates**: every app checks its own GitHub Releases on
+  launch, automatically downloads and verifies newer stable APKs, locks playback
+  and UI behind a non-dismissible update screen until installed, and preserves
+  the saved queue across the upgrade.
 - **Settings**: stream quality target, sleep timer, equalizer presets,
   crossfade, gapless, Wi-Fi only, library order, search history, storage,
   notifications, ListenBrainz token, About.
@@ -134,11 +145,11 @@ read for failures. Implementations must be safe to call from several threads.
 | --- | --- | --- |
 | `String id()` | yes | Stable identifier for diagnostics, e.g. `"youtube-music"`. |
 | `String displayName()` | yes | Human-readable name shown in the UI. |
-| `List<MediaItem> search(String query, String filter)` | yes | `filter` is one of `FILTER_SONGS` / `FILTER_ARTISTS` / `FILTER_ALBUMS` / `FILTER_PLAYLISTS` / `FILTER_PODCASTS` (treat unknown values as songs; return an empty list for `FILTER_PODCASTS` when you have no podcast catalogue). Results may mix kinds; the framework routes each by `MediaItem.isBrowsable()`. |
-| `List<MediaItem> browse(MediaItem item)` | yes | Children of an artist, album, playlist or podcast show. Artists may return a mix of albums and tracks; albums, playlists and shows return playable items (tracks / episodes). |
-| `StreamSource resolve(MediaItem track)` | yes | A directly playable URL for a track: `url` plus optional `headers`, `mimeType`, `hls` flag, `bitrate`, `sourceLabel`, and corrected `title` / `author` / `album` / `artworkUrl` / `durationSec`. |
+| `List<MediaItem> search(String query, String filter)` | yes | `filter` is one of `FILTER_SONGS` / `FILTER_ARTISTS` / `FILTER_ALBUMS` / `FILTER_PLAYLISTS` / `FILTER_PODCASTS` (treat unknown values as songs; every shipping app must support `FILTER_PODCASTS` with browsable `KIND_PODCAST` shows and never return songs under it). Results may mix kinds; the framework routes each by `MediaItem.isBrowsable()`. |
+| `List<MediaItem> browse(MediaItem item)` | yes | Children of an artist, album, playlist or podcast show. Artists may return a mix of albums and tracks; albums, playlists and shows return playable items (tracks / episodes). RSS-backed providers can delegate show browsing to `PodcastFeedClient.shared().episodes(show)`. |
+| `StreamSource resolve(MediaItem track)` | yes | A directly playable URL for a track or episode: `url` plus optional `headers`, `mimeType`, `hls` flag, `bitrate`, `sourceLabel`, and corrected `title` / `author` / `album` / `artworkUrl` / `durationSec`. RSS-backed providers can delegate episode resolution to `PodcastFeedClient.shared().resolve(episode)`. |
 | `List<MediaItem> quickPicks()` | no | Tracks for the Home screen. Default: a `"popular music"` song search. |
-| `List<MediaItem> podcasts()` | no | Podcast shows for the Podcasts tab's Discover section. Default: an empty list (the framework never invents a catalogue). |
+| `List<MediaItem> podcasts()` | required for apps (SPI default `[]`) | Podcast shows for the Podcasts tab's Discover section. Every shipping Soniq app must supply a real podcast catalogue (from its music service or a public podcast directory + `PodcastFeedClient`). |
 | `String podcastSourceName()` | no | What the Podcasts tab calls the podcast catalogue, when it differs from `displayName()` (a provider serving music and podcasts from different sources). Default: `displayName()`. |
 | `List<MediaItem> radio(MediaItem seed)` | no | A mix seeded by a track. Default: the framework falls back to a title search. |
 | `String musicService()` | no | ListenBrainz `music_service` domain (e.g. `"music.youtube.com"`). |
@@ -174,6 +185,11 @@ the player response knows better than the search result did.
 - **App-level settings** — keep your own `SharedPreferences` (the example
   stores its preferred InnerTube client in `"soniq_youtube_settings"`); the
   framework never reads them.
+- **Automatic update source** — Gradle auto-populates
+  `@string/soniq_update_github_repo` from `GITHUB_REPOSITORY` or `git remote
+  get-url origin`; override `SoniqApp.updateRepository()` or set
+  `com.soniq.base.UPDATE_GITHUB_REPO` manifest `<meta-data>` if releases live in
+  another repository.
 - **Year in review** — `Settings.setInsightsUserName(name)` points the recap at
   a public ListenBrainz profile; without it the recap uses the user the
   scrobbling token belongs to. A custom `Host` implementation calls
@@ -293,11 +309,13 @@ soniq-base/                        the framework (Android library, com.soniq.bas
     model/MediaItem.java           track / artist / album / playlist / podcast /
                                    episode model + JSON
     model/StreamSource.java        resolved stream: url, headers, mime, corrected meta
-    data/                          Library, EpisodeProgress, Settings, Downloads,
+    data/                          Library, EpisodeProgress, PodcastFeed/Client,
+                                   Settings, Downloads,
                                    LyricsApi/Parser/Repository, ImageLoader,
                                    ListenBrainzApi, ScrobbleQueue, ScrobblePolicy,
                                    Scrobble, ListeningRecap/Api, SearchHistory,
-                                   NetworkPolicy, LibrarySort
+                                   NetworkPolicy, LibrarySort, AppUpdate/Client,
+                                   SoniqUpdateProvider
     playback/                      PlaybackService, PlaybackQueue, PlaybackPosition,
                                    PlaybackEngine (crossfade/gapless), PlaybackSession,
                                    ResumePoint, SoniqWidgetProvider,
