@@ -2,12 +2,14 @@
 
 > **Where things live now.** The port described below was originally a single
 > `:app` module (`com.soniq.music`, "Soniq Music"). It has since been split:
-> the generic player, queue, library, downloads, lyrics, scrobbling and UI
-> became the **`soniq-base` library** (`com.soniq.base`), and the
-> YouTube-specific code became the **`examples/youtube-music`** reference app
-> (`com.soniq.example.youtubemusic`). Paths in the tables are given for the
-> current layout; "Soniq Music" in prose refers to the app as a whole, which
-> is now the example app. See "The framework split" at the end.
+> the generic player, queue, library, podcasts/RSS, downloads, lyrics,
+> scrobbling, year-in-review, widget, car browse, mandatory GitHub Release
+> auto-updater and UI became the **`soniq-base` library** (`com.soniq.base`),
+> and the YouTube-specific + Apple public podcast directory code became the
+> **`examples/youtube-music`** reference app (`com.soniq.example.youtubemusic`).
+> Paths in the tables are given for the current layout; "Soniq Music" in prose
+> refers to the app as a whole, which is now the example app. See "The framework
+> split" at the end.
 
 Upstream: [`mob5824m-wq/Kobo-Arc-7-freedom`](https://github.com/mob5824m-wq/Kobo-Arc-7-freedom)
 at `main` (v2.7.0 / build 270). The YouTube Music app there is a split app
@@ -24,7 +26,7 @@ make Android 4 survive TLS, DASH and modern HTTP.
 | --- | --- | --- |
 | `YouTubeMusicActivity` | `soniq-base` `ui/MusicActivity` + `ui/screens/*`; deep links in the example's `MainActivity` | Holo-era activity with ListFragments and a slide-out drawer replaced by one edge-to-edge activity with programmatic tabs, mini player and full-screen sheets. |
 | `Arc7AudioService` | `soniq-base` `playback/PlaybackService` | Same responsibilities (queue, focus, notification, lyrics hook, sleep timer, EQ) rebuilt on `MediaSession`, `AudioFocusRequest`, `MediaStyle` and a `mediaPlayback` foreground service type. |
-| `MorpheEngine` | example `YouTubeMusicApi` + `InnerTubeClient` | Client-spoof table, visitor data, pacing and `playabilityStatus` checks kept; the JS signature player (`MorpheEngine`'s decipher) is gone. |
+| `MorpheEngine` | example `YouTubeMusicApi` + `InnerTubeClient` | Client-spoof table, visitor data, pacing and `playabilityStatus` checks kept; `/youtubei/v1/player` stream resolution routes through `VISIONOS` (`101`) → `IOS` (`5`) → `ANDROID` (`3`) (`InnerTubeClient.PLAYER_ORDER`, with `WEB_REMIX`/`WEB` reserved for search/browse and `ANDROID_MUSIC`/`TVHTML5_SIMPLY` kept only for explicit overrides), and the JS signature player (`MorpheEngine`'s decipher) is gone. |
 | `NetworkCertManager` / bundled CA bundle | — | Modern Android negotiates TLS 1.3 with the platform trust store. |
 | `OwnTlsGateway` / TLS 1.3 relay on `127.0.0.1` | — | Only needed because Android 4's TLS stack could not reach Google. |
 | `MorpheStreamServer` / `MorpheRemuxer` / DASH range proxy | — | `MediaPlayer` plays `audio/mp4` / `audio/webm` URLs directly; no local HTTP proxy, no MP4 remux. |
@@ -36,11 +38,23 @@ make Android 4 survive TLS, DASH and modern HTTP.
 
 ## What was kept
 
-- InnerTube client table with `visitorData` per client and 1.2 s request pacing,
-  backing off for 60 s after HTTP 429/503.
+- **Sign-in and bot-check bypass (`VISIONOS` → `IOS` → `ANDROID` routing,
+  per-client `visitorData`, and request pacing).** Search and browse use
+  `WEB_REMIX` (`67`, falling back to `WEB`, `1`), while `/youtubei/v1/player`
+  stream resolution routes in order **`VISIONOS` (`101`, `RealityDevice17,1`) →
+  `IOS` (`5`, `iPhone16,2`) → `ANDROID` (`3`)** (`InnerTubeClient.PLAYER_ORDER`,
+  tested in `InnerTubeRoutingTest`), isolating a cached 6-hour `visitorData` token
+  per client (so web visitor IDs never raise player bot scores) and pacing
+  requests at 1.2 s with a 60 s back-off on HTTP 429/503. `VISIONOS` returns
+  direct unauthenticated stream URLs without needing an account, PO token or JS
+  player, falling back automatically to `IOS` and `ANDROID` (`ANDROID_MUSIC` and
+  `TVHTML5_SIMPLY` remain selectable only as explicit overrides, and
+  `WEB_REMIX`/`WEB` are never used as player overrides).
 - `playabilityStatus` checking and returned-`videoId` validation before a
   stream URL is trusted.
-- Audio-only format preference: AAC → Opus → muxed → HLS.
+- Audio-only format preference: AAC → Opus → muxed → HLS, preferring the
+  original/default audio track (`audioTrack.audioIsDefault`) when multi-language
+  adaptive audio streams are present.
 - Queue with shuffle that keeps the current item first, repeat off/all/one.
 - Audio focus with ducking and resume-after-transient-loss.
 - Headphone / Bluetooth unplug pause (`ACTION_AUDIO_BECOMING_NOISY`).
@@ -49,20 +63,58 @@ make Android 4 survive TLS, DASH and modern HTTP.
 
 ## What was dropped on purpose
 
-- **Sign-in and bot-check bypass.** No cookies, OAuth, PO tokens or signature
-  deciphering. If YouTube refuses a request the app shows the reason.
-- **Native libraries.** ARMv7-only `.so` files and DEX 035 are gone.
-- **Kobo-specific hardware support.** Volume-key routing, GPIO, SD card
-  detection and the glass skin are not applicable to phones.
-- **Account sync and history.** Everything is local to the device.
+- **`MorpheEngine`'s JS signature decipherer.** Direct stream resolution via
+  `VISIONOS` → `IOS` → `ANDROID` replaced JS player signature deciphering;
+  genuinely restricted videos (age-restricted, members-only or region-locked)
+  surface YouTube's refusal text plainly.
+- **`ANDROID_MUSIC` and `TVHTML5_SIMPLY` in the default player rotation.** The
+  earlier `{ANDROID_MUSIC, IOS, TV_SIMPLY}` default player order was dropped in
+  favour of `{VISIONOS, IOS, ANDROID}`; `ANDROID_MUSIC` (`21`) and
+  `TVHTML5_SIMPLY` (`75`) remain in `InnerTubeClient.ALL_CLIENTS` only for
+  explicit manual overrides, while `WEB_REMIX` (`67`) and `WEB` (`1`) are
+  restricted to search and browse.
+- **Native libraries and Android 4 shims.** ARMv7-only `.so` files, DEX 035,
+  `OwnTlsGateway`, `MorpheStreamServer` and `MorpheRemuxer` are gone.
+- **Kobo-specific hardware and ROM/suite updater.** Volume-key routing, GPIO,
+  SD card detection, the Arc7 glass skin and the device-specific ROM/suite
+  updater are dropped (per-app updates are handled generically through GitHub
+  Releases instead; see below).
+- **Google/YouTube account login and cloud watch-history sync.** No cookies or
+  OAuth sign-in; liked songs, subscriptions, episode progress, recent plays and
+  search history (`data/SearchHistory`) stay local to the device (with opt-in
+  ListenBrainz scrobbling as the only external history).
 
 ## Additions not present upstream
 
-- **ListenBrainz scrobbling** (`soniq-base` `data/ListenBrainzApi`, `ScrobbleQueue`,
-  `ScrobblePolicy`): opt-in token auth, `playing_now` updates, ListenBrainz'
-  half-or-four-minutes listen rule, and an on-disk queue for offline listens
-  flushed as `import` batches at one request per second. The Kobo app had no
-  scrobbling at all.
+- **ListenBrainz scrobbling & Year in review ("Wrapped")** (`soniq-base`
+  `data/ListenBrainzApi`, `ScrobbleQueue`, `ScrobblePolicy`, `ListeningRecap`,
+  `ListeningRecapApi`, `ui/screens/RecapSheet`): opt-in token auth,
+  `playing_now` updates, ListenBrainz' half-or-four-minutes listen rule, an
+  on-disk offline listen queue flushed at one request per second, and a
+  whole-calendar-year public statistics recap. The Kobo app had neither.
+- **Required Podcasts & built-in HTTPS RSS 2.0 / Atom support** (`soniq-base`
+  `data/PodcastFeed`, `PodcastFeedClient`, `EpisodeProgress`,
+  `ui/screens/PodcastsScreen`, plus example `PublicPodcastsApi` backed by Apple's
+  public iTunes Search API and top-podcasts chart): dedicated Podcasts tab,
+  `FILTER_PODCASTS`, direct **"Add RSS feed"** subscription, show-level
+  subscribe controls, per-episode resume and played marks, ±15 s / ±30 s skip
+  controls, car `NODE_PODCASTS` browsing, and strict exclusion of episodes from
+  scrobbling, song lyrics and music radio.
+- **Mandatory automatic APK updates** (`soniq-base` `data/AppUpdate`,
+  `AppUpdateClient`, `SoniqUpdateProvider`, `ui/screens/UpdateGateSheet`): every
+  Soniq app checks its own GitHub `releases/latest` endpoint on launch (derived
+  at build time from `GITHUB_REPOSITORY` or `git remote`), auto-downloads and
+  verifies newer signed release APKs, locks playback and UI until installed
+  while preserving the saved queue, and hands the APK to Android's package
+  installer through a zero-dependency `ContentProvider`.
+- **Backbone playback, widget, car and UX capabilities** (`soniq-base`
+  `playback/PlaybackEngine`, `PlaybackSession`, `ResumePoint`,
+  `SoniqWidgetProvider`, `SoniqMediaBrowserService`, `data/NetworkPolicy`,
+  `SearchHistory`, `LibrarySort`, `LyricsRepository`, `ui/A11y`, `AdaptiveUi`):
+  2–12 s crossfade and gapless prebuffering, cold-start queue/position resume,
+  default home-screen widget, Android Auto / Automotive browse + play-by-id,
+  Wi-Fi-only metered guard, four-state lyrics (`FOUND` / `INSTRUMENTAL` /
+  `NOT_FOUND` / `UNAVAILABLE`), and 48 dp single-stop TalkBack accessibility.
 
 ## Upstream changes reviewed after the port
 
@@ -72,7 +124,7 @@ Upstream `main` is re-checked periodically; the port started from `382daa0`.
 | --- | --- | --- |
 | `6e7b566` "YouTube Music seek bar stuck — add wall-clock position fallback" | `Arc7AudioService.getPositionMs()` anchored the position at play/seek time and advanced it by wall clock when Android 4.2 Stagefright reported a stuck `0` for proxied streams | Ported as the library's `playback/PlaybackPosition` (clean-room, unit-tested): a positive player reading is authoritative, zero/unavailable readings fall back to the estimate, pre-seek readings are ignored until the seek is confirmed, pause freezes the estimate. Wired into `PlaybackService.getPosition()`/`seekTo()`. |
 | `8585e14` "track YouTube video preparation and timeline" | `YouTubeActivity` + new `VideoPositionTracker` for the YouTube *video* app's `VideoView` | Not applicable — the video app is not part of this port. Its "ignore stale zeros / seek-pending" ideas were folded into `PlaybackPosition`. |
-| `ef24020` audio home-screen widget rework | Arc7 glass `RemoteViews` widget | Not applicable — the port uses a `MediaStyle` media notification instead. |
+| `ef24020` audio home-screen widget rework | Arc7 glass `RemoteViews` widget | Replaced cleanly — the Arc7 glass skin was not ported, and `:soniq-base` now ships its own rebrandable `playback/SoniqWidgetProvider` (`res/layout/soniq_widget.xml`) alongside the `MediaStyle` notification. |
 | `chore: update pre-built signed APKs` (several) | Rebuilt release binaries | Not applicable — no binaries are committed here. |
 | `eb270d0` "Fix YT Music seek/elapsed time and disabled alarms firing" | `Arc7AudioService` replaced its zero-only wall-clock fallback with `VideoPositionTracker` semantics (stuck positive samples, buffering freeze, seek confirmation) and guarded the Clock app's alarms | The seek/elapsed half is ported as the library's `playback/PlaybackPosition`: only a *changed* native reading re-anchors (a sample frozen at `0` or at `23` ms is extrapolated past), rebuffering freezes the clock, a frozen sample can never confirm or undo a seek (only a reading that keeps changing cancels one after `SEEK_GRACE_MS`), a stale zero cannot confirm a nonzero seek, and repeat-one / gapless / crossfade restarts reset the tracker at zero. The alarm/clock half is not applicable — this framework has no clock or alarm code. |
 
@@ -84,10 +136,15 @@ Upstream `main` is re-checked periodically; the port started from `382daa0`.
 | Target | API 19, Dalvik | API 35, ART |
 | UI | Holo + glass skin, XML fragments | Programmatic dark UI, edge-to-edge |
 | Dependencies | none (framework only) | none (framework only) — unchanged |
-| Stream access | TLS relay + DASH proxy + remuxer | direct `audio/mp4` / `audio/webm` |
-| Sign-in | none | none |
-| Offline | app-private M4A files | MediaStore downloads with index |
-| Lyrics | lrclib.net | lrclib.net (synced + plain fallback) |
+| Stream access | TLS relay + DASH proxy + remuxer (`MorpheEngine` JS decipher) | direct `audio/mp4` / `audio/webm` resolved via `VISIONOS` (`101`) → `IOS` (`5`) → `ANDROID` (`3`), preferring `audioIsDefault` |
+| Search / browse clients | `WEB_REMIX` / legacy mobile clients | `WEB_REMIX` (`67`) with `WEB` (`1`) song-search fallback (never used as player overrides) |
+| Sign-in / bot-check avoidance | unauthenticated client spoofing + per-client `visitorData` | kept: `VISIONOS` → `IOS` → `ANDROID` rotation + isolated per-client `visitorData` (no Google account login) |
+| Podcasts | none | required in every app: built-in HTTPS RSS/Atom `PodcastFeedClient` + `EpisodeProgress` (+ Apple public directory in example) |
+| Updates | Kobo Arc 7 suite/ROM updater | mandatory per-app GitHub Releases APK auto-updater (`AppUpdateClient` + `SoniqUpdateProvider` + `UpdateGateSheet`) |
+| Widget & car | Arc7 glass widget; no Android Auto | `SoniqWidgetProvider` + `SoniqMediaBrowserService` (incl. `NODE_PODCASTS` & `onPlayFromMediaId`) |
+| Playback transitions | standard track change | optional 2–12 s crossfade, gapless prebuffer & cold-start `ResumePoint` |
+| Offline | app-private M4A files | MediaStore downloads with index & `NetworkPolicy` Wi-Fi-only guard |
+| Lyrics | lrclib.net | four-state `LyricsRepository` (`FOUND` / `INSTRUMENTAL` / `NOT_FOUND` / `UNAVAILABLE`) + `lrclib.net` |
 | EQ | 5-band via `android.media.audiofx` | same framework equalizer |
 | Package | `ca.arc7freedom.ytmusic` | `com.soniq.base` (library) · `com.soniq.example.youtubemusic` (example app) |
 
@@ -99,12 +156,12 @@ changes only where the code lives and what depends on what.
 
 | Was (`app/`, `com.soniq.music`) | Now | Notes |
 | --- | --- | --- |
-| `data/MediaItem` with YouTube fields (`videoId`, `browseId`, `playlistId`, `channelId`, `isMusicTrack`, `collectionType`) | `soniq-base` `model/MediaItem` with generic `id` + `kind` | One opaque, stable id per item; `kind` is `track` / `artist` / `album` / `playlist`. Persisted JSON keys are `id, kind, t, a, al, d, sec, th, live, local`. |
+| `data/MediaItem` with YouTube fields (`videoId`, `browseId`, `playlistId`, `channelId`, `isMusicTrack`, `collectionType`) | `soniq-base` `model/MediaItem` with generic `id` + `kind` | One opaque, stable id per item; `kind` is `track` / `artist` / `album` / `playlist` / `podcast` / `episode`. Persisted JSON keys are `id, kind, t, a, al, d, sec, th, live, local, dt, lyr`. |
 | `data/ResolvedTrack` (`streamUrl`, `clientKey`) | `soniq-base` `model/StreamSource` (`url`, `sourceLabel`, `headers`, `mimeType`, `hls`, `bitrate`, corrected metadata) | |
-| `YouTubeMusicApi` called directly from `PlaybackService`, `HomeScreen`, `SearchScreen`, `CollectionSheet`, `ScrobbleQueue`, `Downloads` | `soniq-base` `provider/MusicProvider` SPI; the example's `YouTubeMusicProvider` is the only class that talks to `YouTubeMusicApi` | Required: `id`, `displayName`, `search(query, filter)`, `browse(item)`, `resolve(track)`. Optional: `quickPicks()`, `radio(seed)`, `tagline()`, `musicService()`, `originUrl(track)`. |
-| `MainActivity` (concrete, with YouTube deep links) | `soniq-base` `ui/MusicActivity` (public base, `onHandleViewIntent(Uri)` hook) + example `MainActivity` | |
-| `Application` with no base class | `soniq-base` `SoniqApp` (`createProvider()`, `providerOf(Context)`) | Service, scrobble queue and downloads all read the provider through `providerOf`. |
-| `Settings.preferredClient()` (InnerTube client picker) in the framework settings screen | Example-owned `SharedPreferences("soniq_youtube_settings")` on `YouTubeMusicApi` | Provider-specific settings never live in the library. |
+| `YouTubeMusicApi` called directly from `PlaybackService`, `HomeScreen`, `SearchScreen`, `CollectionSheet`, `ScrobbleQueue`, `Downloads` | `soniq-base` `provider/MusicProvider` SPI; the example's `YouTubeMusicProvider` adapts `YouTubeMusicApi` + `PublicPodcastsApi` | SPI required methods: `id`, `displayName`, `search(query, filter)`, `browse(item)`, `resolve(track)`. App-required podcast hooks (defaulted on SPI): `podcasts()`, `FILTER_PODCASTS`. Optional hooks: `podcastSourceName()`, `quickPicks()`, `radio(seed)`, `tagline()`, `musicService()`, `originUrl(track)`, `lyricsState(track)`. |
+| `MainActivity` (concrete, with YouTube deep links) | `soniq-base` `ui/MusicActivity` (public base, `onHandleViewIntent(Uri)` hook, mandatory `UpdateGateSheet`) + example `MainActivity` | |
+| `Application` with no base class | `soniq-base` `SoniqApp` (`createProvider()`, `providerOf(Context)`, `updateRepository()`) | Service, scrobble queue, downloads and auto-updater read the provider and GitHub release repo through `SoniqApp`. |
+| `Settings.preferredClient()` (InnerTube client picker) in the framework settings screen | Example-owned `SharedPreferences("soniq_youtube_settings")` on `YouTubeMusicApi` (`playerOrderFor`: explicit override → `VISIONOS` → `IOS` → `ANDROID`) | Provider-specific settings never live in the library. |
 | `Theme` fixed to the red/violet palette | `Theme.customize(accent[, secondary])` / `reset()` | Apps rebrand in `Application.onCreate()`. |
 | Resources `app_name`, `ic_*`, `Theme.SoniqMusic` | Library: `soniq_*` strings, `soniq_ic_*` drawables, `Theme.SoniqBase`; example: its own `app_name` + launcher icon | The library uses the host app's label for the notification, downloads folder (`Music/<app label>`) and About footer. |
 | Intent actions `com.soniq.music.action.*` | `com.soniq.base.action.*` | |
