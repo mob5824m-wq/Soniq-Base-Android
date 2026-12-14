@@ -16,6 +16,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.soniq.base.R;
+import com.soniq.base.SoniqApp;
+import com.soniq.base.data.AppUpdate;
 import com.soniq.base.data.ImageLoader;
 import com.soniq.base.data.ListenBrainzApi;
 import com.soniq.base.data.ScrobbleQueue;
@@ -223,6 +225,15 @@ public final class SettingsScreen extends Screen {
 
         container.addView(Ui.sectionHeader(host.context(), "About"));
         container.addView(settingRow("Version", versionName(), null));
+        container.addView(settingRow("Automatic updates", automaticUpdatesSummary(),
+                automaticUpdatesConfigured()
+                        ? new Runnable() {
+                            @Override
+                            public void run() {
+                                host.checkForUpdates(true);
+                            }
+                        }
+                        : null));
         container.addView(settingRow("Music source",
                 host.provider().id() + " · " + host.provider().displayName(), null));
         container.addView(settingRow("Framework",
@@ -776,6 +787,23 @@ public final class SettingsScreen extends Screen {
         } catch (RuntimeException ignored) {
         }
         return "Soniq Base";
+    }
+
+    private boolean automaticUpdatesConfigured() {
+        String repo = SoniqApp.updateRepositoryOf(host.context());
+        return AppUpdate.latestReleaseApiUrl(repo).length() > 0;
+    }
+
+    private String automaticUpdatesSummary() {
+        String repo = SoniqApp.updateRepositoryOf(host.context());
+        String slug = AppUpdate.extractGithubSlug(repo);
+        if (slug.length() > 0) {
+            return "Mandatory · github.com/" + slug + " · tap to check now";
+        }
+        if (AppUpdate.latestReleaseApiUrl(repo).length() > 0) {
+            return "Mandatory · " + repo + " · tap to check now";
+        }
+        return "Not configured · set soniq_update_github_repo or SoniqApp.updateRepository()";
     }
 
     private String versionName() {

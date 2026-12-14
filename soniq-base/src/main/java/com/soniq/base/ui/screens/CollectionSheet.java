@@ -9,7 +9,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.soniq.base.R;
+import com.soniq.base.data.Library;
+import com.soniq.base.data.PodcastFeedClient;
 import com.soniq.base.model.MediaItem;
+import com.soniq.base.ui.A11y;
 import com.soniq.base.ui.Host;
 import com.soniq.base.ui.NetworkImage;
 import com.soniq.base.ui.Theme;
@@ -25,9 +28,14 @@ public final class CollectionSheet {
 
     private final Host host;
     private final FrameLayout root;
+    private final TextView topLabelView;
     private final TextView titleView;
     private final TextView subtitleView;
     private final TextView statusView;
+    private final LinearLayout primaryButton;
+    private final TextView primaryButtonLabel;
+    private final LinearLayout secondaryButton;
+    private final TextView secondaryButtonLabel;
     private final LinearLayout tracksContainer;
     private final NetworkImage cover;
     private final List<MediaItem> tracks = new ArrayList<>();
@@ -62,9 +70,9 @@ public final class CollectionSheet {
                         hide();
                     }
                 }));
-        TextView label = Ui.text(host.context(), "", 11f, Theme.TEXT_DIM, true);
-        label.setPadding(Ui.dp(host.context(), 4), 0, 0, 0);
-        top.addView(label, Ui.weight(1f));
+        topLabelView = Ui.text(host.context(), "", 11f, Theme.TEXT_DIM, true);
+        topLabelView.setPadding(Ui.dp(host.context(), 4), 0, 0, 0);
+        top.addView(topLabelView, Ui.weight(1f));
         column.addView(top);
 
         LinearLayout header = Ui.row(host.context());
@@ -83,26 +91,25 @@ public final class CollectionSheet {
         titles.addView(subtitleView);
 
         LinearLayout buttons = Ui.row(host.context());
-        buttons.addView(button("Play all", new Runnable() {
+        primaryButton = button("Play all", new Runnable() {
             @Override
             public void run() {
                 if (!tracks.isEmpty()) {
                     host.play(tracks, 0);
                 }
             }
-        }));
-        buttons.addView(button("Shuffle", new Runnable() {
+        });
+        primaryButtonLabel = (TextView) primaryButton.getChildAt(0);
+        buttons.addView(primaryButton);
+
+        secondaryButton = button("Shuffle", new Runnable() {
             @Override
             public void run() {
-                if (tracks.isEmpty()) {
-                    return;
-                }
-                host.play(tracks, 0);
-                if (host.service() != null) {
-                    host.service().setShuffle(true);
-                }
+                onSecondaryButtonClicked();
             }
-        }));
+        });
+        secondaryButtonLabel = (TextView) secondaryButton.getChildAt(0);
+        buttons.addView(secondaryButton);
         titles.addView(buttons);
         header.addView(titles, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -157,6 +164,7 @@ public final class CollectionSheet {
         titleView.setText(item.title);
         subtitleView.setText(item.subtitle());
         cover.load(item.bestThumb());
+        updateHeaderButtons();
         tracks.clear();
         tracksContainer.removeAllViews();
         statusView.setText("Loading…");
@@ -173,7 +181,7 @@ public final class CollectionSheet {
                 List<MediaItem> loadedValue = null;
                 Exception failureValue = null;
                 try {
-                    loadedValue = host.provider().browse(item);
+                    loadedValue = PodcastFeedClient.browseWithRssFallback(host.provider(), item);
                 } catch (Exception error) {
                     failureValue = error;
                 }
@@ -237,9 +245,58 @@ public final class CollectionSheet {
 
                         @Override
                         public void onLongClick(MediaItem clicked, int position) {
-                            host.addToPlaylist(clicked);
+                            if (clicked.isEpisode() || clicked.isPodcast()) {
+                                host.showTrackMenu(clicked);
+                            } else {
+                                host.addToPlaylist(clicked);
+                            }
                         }
                     }));
+        }
+    }
+
+    private void onSecondaryButtonClicked() {
+        if (rootItem != null && rootItem.isPodcast()) {
+            boolean subscribed = host.library().toggle(Library.PODCASTS, rootItem);
+            host.showToast(subscribed
+                    ? "Subscribed to " + rootItem.title
+                    : "Unsubscribed from " + rootItem.title);
+            updateHeaderButtons();
+            host.refreshCurrentScreen();
+            return;
+        }
+        if (tracks.isEmpty()) {
+            return;
+        }
+        host.play(tracks, 0);
+        if (host.service() != null) {
+            host.service().setShuffle(true);
+        }
+    }
+
+    private void updateHeaderButtons() {
+        boolean isPodcast = rootItem != null && rootItem.isPodcast();
+        if (isPodcast) {
+            topLabelView.setText("PODCAST SHOW");
+            primaryButtonLabel.setText("Play latest");
+            A11y.label(primaryButton, "Play latest episode");
+            boolean subscribed = host.library().contains(Library.PODCASTS, rootItem);
+            String subText = subscribed ? "Subscribed" : "Subscribe";
+            secondaryButtonLabel.setText(subText);
+            secondaryButton.setBackground(Ui.ripple(host.context(),
+                    subscribed ? Theme.SURFACE_HIGH : Theme.ACCENT, 20f));
+            A11y.label(secondaryButton, subscribed
+                    ? "Subscribed to " + rootItem.title + "; tap to unsubscribe"
+                    : "Subscribe to " + rootItem.title);
+        } else {
+            topLabelView.setText(rootItem != null && rootItem.isArtist()
+                    ? "ARTIST"
+                    : rootItem != null && rootItem.isPlaylist() ? "PLAYLIST" : "ALBUM");
+            primaryButtonLabel.setText("Play all");
+            A11y.label(primaryButton, "Play all");
+            secondaryButtonLabel.setText("Shuffle");
+            secondaryButton.setBackground(Ui.ripple(host.context(), Theme.ACCENT, 20f));
+            A11y.label(secondaryButton, "Shuffle");
         }
     }
 

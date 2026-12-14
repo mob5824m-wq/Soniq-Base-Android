@@ -16,3 +16,4 @@
 -keep public class * extends com.soniq.base.playback.SoniqWidgetProvider { *; }
 -keep public class com.soniq.base.playback.SoniqMediaBrowserService { *; }
 -keep public class * extends com.soniq.base.playback.SoniqMediaBrowserService { *; }
+-keep public class com.soniq.base.data.SoniqUpdateProvider { *; }

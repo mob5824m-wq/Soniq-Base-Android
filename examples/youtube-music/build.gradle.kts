@@ -4,12 +4,22 @@ plugins {
 
 // Same tag-derived version as the library (see the root build script).
 val soniqVersion: String = rootProject.extra["soniqVersion"] as String
+val soniqGithubRepo: String = (rootProject.extra.properties["soniqGithubRepo"] as? String) ?: ""
 
 /** `1.2.3` → 10203, so every release has a higher versionCode than the last. */
 fun versionCodeOf(version: String): Int {
     val parts = version.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)
     return (parts[0] * 10000 + parts[1] * 100 + parts[2]).coerceAtLeast(1)
 }
+
+val releaseKeystorePath: String? = System.getenv("SONIQ_KEYSTORE_PATH")?.takeIf { file(it).isFile }
+val releaseKeystorePassword: String? = System.getenv("SONIQ_KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() }
+val releaseKeyAlias: String? = System.getenv("SONIQ_KEY_ALIAS")?.takeIf { it.isNotEmpty() }
+val releaseKeyPassword: String? = System.getenv("SONIQ_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
+val hasReleaseKeystore: Boolean = releaseKeystorePath != null &&
+    releaseKeystorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
 
 android {
     namespace = "com.soniq.example.youtubemusic"
@@ -21,19 +31,37 @@ android {
         targetSdk = 35
         versionCode = versionCodeOf(soniqVersion)
         versionName = soniqVersion
+        resValue("string", "soniq_update_github_repo", soniqGithubRepo)
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
-            // The example is a starting point, not a store release: sign with
-            // the debug key so `assembleRelease` works out of the box.
+            // Sign with a persistent release key in CI when SONIQ_KEYSTORE_* is
+            // configured (so automatic in-app APK updates keep one signature across
+            // releases); fall back to debug signing so local assembleRelease works
+            // out of the box with zero checked-in binaries.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

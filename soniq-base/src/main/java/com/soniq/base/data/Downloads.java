@@ -185,7 +185,7 @@ public final class Downloads {
                     .blockedReason(com.soniq.base.playback.NetworkStatus.currentType(context), true)
                     + ". Downloads resume when Wi-Fi is available.");
         }
-        StreamSource track = provider.resolve(item);
+        StreamSource track = PodcastFeedClient.resolveWithRssFallback(provider, item);
         checkCancelled(cancellation);
         if (track == null || !track.hasStream()) {
             throw new IOException("No downloadable audio stream was returned.");
